@@ -1,0 +1,71 @@
+# =============================================================================
+# Docker Compose Override - 開発環境用
+# =============================================================================
+# 3層パイプライン開発モード:
+#   camera-node → ai-node → app-node
+#
+# 開発モード特徴:
+#   - ソースコードをホストからマウント（リアルタイム編集可能）
+#   - コンテナは待機状態で起動（手動でノード起動）
+#   - 対話的操作可能（stdin_open, tty）
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Layer 1: camera-node（開発モード）
+  # ---------------------------------------------------------------------------
+  camera-node:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ros2-base
+      args:
+        ROS_DISTRO: ${ROS_DISTRO:-humble}
+    volumes:
+      - ./ros2_ws/src:/opt/ros2_ws/src:rw
+      - ./config:/opt/config:rw
+      - /dev/shm:/dev/shm
+    environment:
+      - ROS_LOCALHOST_ONLY=0
+    profiles: []
+    stdin_open: true
+    tty: true
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && tail -f /dev/null"]
+
+  # ---------------------------------------------------------------------------
+  # Layer 2: ai-node（開発モード）
+  # ---------------------------------------------------------------------------
+  ai-node:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ros2-ai
+    volumes:
+      - ./ros2_ws/src:/opt/ros2_ws/src:rw
+      - ./models:/opt/models:rw
+      - ./config:/opt/config:rw
+      - /dev/shm:/dev/shm
+    environment:
+      - ACCELERATOR=${ACCELERATOR:-cpu}
+    profiles: []
+    stdin_open: true
+    tty: true
+    depends_on: []  # 開発時は依存関係を無効化
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && source /opt/ros2_ws/install/setup.bash 2>/dev/null || true && tail -f /dev/null"]
+
+  # ---------------------------------------------------------------------------
+  # Layer 3: app-node（開発モード）
+  # ---------------------------------------------------------------------------
+  app-node:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ros2-base
+    volumes:
+      - ./ros2_ws/src:/opt/ros2_ws/src:rw
+      - ./config:/opt/config:rw
+      - /dev/shm:/dev/shm
+    environment:
+      - ENABLE_AWS_IOT=false
+    profiles: []
+    stdin_open: true
+    tty: true
+    depends_on: []  # 開発時は依存関係を無効化
+    command: ["bash", "-c", "source /opt/ros/humble/setup.bash && source /opt/ros2_ws/install/setup.bash 2>/dev/null || true && tail -f /dev/null"]

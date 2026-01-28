@@ -1,0 +1,114 @@
+---
+# =============================================================================
+# Greengrass Component Recipe: App Node
+# =============================================================================
+# Layer 3: アプリケーションロジックノード
+# ハードウェア非依存 - 完全移植可能
+# 
+# 障害復旧設定:
+#   - コンテナクラッシュ時: 自動再起動（最大3回/分）
+#   - マシン再起動時: Greengrass経由で自動起動
+# =============================================================================
+
+RecipeFormatVersion: '2020-01-25'
+
+ComponentName: com.example.AppNode
+ComponentVersion: '1.0.0'
+ComponentDescription: |
+  App Node - Layer 3 of Edge AI Pipeline
+  Receives detection results and executes business logic
+  Hardware independent - fully portable
+
+ComponentPublisher: EdgeSolution
+ComponentConfiguration:
+  DefaultConfiguration:
+    dockerImage: 'local/edge-solution/app-node:latest'
+    detectionTopic: '/detection/result'
+    enableAwsIot: 'true'
+    awsRegion: 'ap-northeast-1'
+    rosDomainId: '0'
+
+ComponentDependencies:
+  aws.greengrass.DockerApplicationManager:
+    VersionRequirement: '>=2.0.0'
+    DependencyType: HARD
+  com.example.AiNode:
+    VersionRequirement: '>=1.0.0'
+    DependencyType: SOFT
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Lifecycle:
+      # ========================================
+      # Install: 初回セットアップ
+      # ========================================
+      Install:
+        Timeout: 300
+        Script: |
+          echo "[AppNode] Installing..."
+          docker pull {configuration:/dockerImage} || true
+          echo "[AppNode] Install complete"
+
+      # ========================================
+      # Startup: 起動前の準備
+      # ========================================
+      Startup:
+        Timeout: 60
+        Script: |
+          echo "[AppNode] Preparing startup..."
+          docker rm -f app-node 2>/dev/null || true
+          # AiNodeの起動を待機
+          sleep 3
+          echo "[AppNode] Ready to start"
+
+      # ========================================
+      # Run: メイン実行（長時間実行）
+      # ========================================
+      Run:
+        Timeout: -1
+        Script: |
+          echo "[AppNode] Starting container..."
+          docker run \
+            --name app-node \
+            --hostname app-node \
+            --network host \
+            --ipc host \
+            --restart=no \
+            -e ROS_DOMAIN_ID={configuration:/rosDomainId} \
+            -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+            -e DETECTION_TOPIC={configuration:/detectionTopic} \
+            -e ENABLE_AWS_IOT={configuration:/enableAwsIot} \
+            -e AWS_REGION={configuration:/awsRegion} \
+            -v /dev/shm:/dev/shm \
+            -v /opt/edge-solution/config:/opt/config:ro \
+            {configuration:/dockerImage}
+
+      # ========================================
+      # Recover: 障害復旧（重要！）
+      # ========================================
+      Recover:
+        Timeout: 60
+        Script: |
+          echo "[AppNode] Recovering from failure..."
+          docker stop app-node 2>/dev/null || true
+          docker rm -f app-node 2>/dev/null || true
+          sleep 5
+          echo "[AppNode] Recovery complete, restarting..."
+
+      # ========================================
+      # Shutdown: 正常終了
+      # ========================================
+      Shutdown:
+        Timeout: 30
+        Script: |
+          echo "[AppNode] Shutting down..."
+          docker stop app-node 2>/dev/null || true
+          docker rm -f app-node 2>/dev/null || true
+          echo "[AppNode] Shutdown complete"
+
+    Artifacts: []
+
+Lifecycle:
+  ComponentUpdatePolicy: NOTIFY_COMPONENTS

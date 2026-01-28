@@ -1,0 +1,122 @@
+---
+# =============================================================================
+# Greengrass Component Recipe: AI Node
+# =============================================================================
+# Layer 2: AI推論ノード (YOLO)
+# 
+# 障害復旧設定:
+#   - コンテナクラッシュ時: 自動再起動（最大3回/分）
+#   - マシン再起動時: Greengrass経由で自動起動
+# =============================================================================
+
+RecipeFormatVersion: '2020-01-25'
+
+ComponentName: com.example.AiNode
+ComponentVersion: '1.0.0'
+ComponentDescription: |
+  AI Node - Layer 2 of Edge AI Pipeline
+  Receives images, runs YOLO inference, publishes detection results
+
+ComponentPublisher: EdgeSolution
+ComponentConfiguration:
+  DefaultConfiguration:
+    dockerImage: 'local/edge-solution/ai-node:latest'
+    accelerator: 'npu'  # npu, cuda, cpu
+    modelPath: '/opt/models/yolov8n.onnx'
+    confidenceThreshold: '0.5'
+    inputTopic: '/camera/image_raw'
+    outputTopic: '/detection/result'
+    rosDomainId: '0'
+
+ComponentDependencies:
+  aws.greengrass.DockerApplicationManager:
+    VersionRequirement: '>=2.0.0'
+    DependencyType: HARD
+  com.example.CameraNode:
+    VersionRequirement: '>=1.0.0'
+    DependencyType: SOFT
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Lifecycle:
+      # ========================================
+      # Install: 初回セットアップ
+      # ========================================
+      Install:
+        Timeout: 300
+        Script: |
+          echo "[AiNode] Installing..."
+          docker pull {configuration:/dockerImage} || true
+          echo "[AiNode] Install complete"
+
+      # ========================================
+      # Startup: 起動前の準備
+      # ========================================
+      Startup:
+        Timeout: 60
+        Script: |
+          echo "[AiNode] Preparing startup..."
+          docker rm -f ai-node 2>/dev/null || true
+          # CameraNodeの起動を待機
+          sleep 3
+          echo "[AiNode] Ready to start"
+
+      # ========================================
+      # Run: メイン実行（長時間実行）
+      # ========================================
+      Run:
+        Timeout: -1
+        Script: |
+          echo "[AiNode] Starting container..."
+          docker run \
+            --name ai-node \
+            --hostname ai-node \
+            --privileged \
+            --network host \
+            --ipc host \
+            --restart=no \
+            -e ROS_DOMAIN_ID={configuration:/rosDomainId} \
+            -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+            -e ACCELERATOR={configuration:/accelerator} \
+            -e MODEL_PATH={configuration:/modelPath} \
+            -e CONFIDENCE_THRESHOLD={configuration:/confidenceThreshold} \
+            -e INPUT_TOPIC={configuration:/inputTopic} \
+            -e OUTPUT_TOPIC={configuration:/outputTopic} \
+            -v /dev:/dev \
+            -v /dev/shm:/dev/shm \
+            -v /opt/models:/opt/models:ro \
+            -v /opt/edge-solution/config:/opt/config:ro \
+            --device /dev/dri:/dev/dri \
+            --device /dev/dma_heap:/dev/dma_heap \
+            {configuration:/dockerImage}
+        RequiresPrivilege: true
+
+      # ========================================
+      # Recover: 障害復旧（重要！）
+      # ========================================
+      Recover:
+        Timeout: 60
+        Script: |
+          echo "[AiNode] Recovering from failure..."
+          docker stop ai-node 2>/dev/null || true
+          docker rm -f ai-node 2>/dev/null || true
+          sleep 5
+          echo "[AiNode] Recovery complete, restarting..."
+
+      # ========================================
+      # Shutdown: 正常終了
+      # ========================================
+      Shutdown:
+        Timeout: 30
+        Script: |
+          echo "[AiNode] Shutting down..."
+          docker stop ai-node 2>/dev/null || true
+          docker rm -f ai-node 2>/dev/null || true
+          echo "[AiNode] Shutdown complete"
+
+    Artifacts: []
+
+Lifecycle:
+  ComponentUpdatePolicy: NOTIFY_COMPONENTS

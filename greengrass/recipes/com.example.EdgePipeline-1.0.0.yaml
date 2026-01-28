@@ -1,0 +1,159 @@
+---
+# =============================================================================
+# Greengrass Component Recipe: Edge Pipeline (Orchestrator)
+# =============================================================================
+# 3層パイプライン全体を管理するオーケストレーターコンポーネント
+# 
+# このコンポーネントをデプロイすると:
+#   1. 依存コンポーネント（CameraNode, AiNode, AppNode）が自動デプロイ
+#   2. 起動順序が保証される
+#   3. 障害時の自動復旧が有効
+# =============================================================================
+
+RecipeFormatVersion: '2020-01-25'
+
+ComponentName: com.example.EdgePipeline
+ComponentVersion: '1.0.0'
+ComponentDescription: |
+  Edge AI Pipeline Orchestrator
+  Manages the complete 3-layer pipeline:
+    Layer 1: Camera Node (image capture)
+    Layer 2: AI Node (inference)
+    Layer 3: App Node (business logic)
+
+ComponentPublisher: EdgeSolution
+ComponentConfiguration:
+  DefaultConfiguration:
+    # 共通設定
+    rosDomainId: '0'
+    # Layer 1 設定
+    cameraDevice: '/dev/video0'
+    cameraWidth: '640'
+    cameraHeight: '480'
+    # Layer 2 設定
+    accelerator: 'npu'
+    modelPath: '/opt/models/yolov8n.onnx'
+    confidenceThreshold: '0.5'
+    # Layer 3 設定
+    enableAwsIot: 'true'
+    # ヘルスチェック間隔（秒）
+    healthCheckInterval: '60'
+
+# 依存コンポーネント（パイプライン順）
+ComponentDependencies:
+  com.example.CameraNode:
+    VersionRequirement: '>=1.0.0'
+    DependencyType: HARD
+  com.example.AiNode:
+    VersionRequirement: '>=1.0.0'
+    DependencyType: HARD
+  com.example.AppNode:
+    VersionRequirement: '>=1.0.0'
+    DependencyType: HARD
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Lifecycle:
+      # ========================================
+      # Install: 初回セットアップ
+      # ========================================
+      Install:
+        Timeout: 60
+        Script: |
+          echo "[EdgePipeline] Installing orchestrator..."
+          echo "[EdgePipeline] Dependencies will be automatically deployed"
+          echo "[EdgePipeline] Install complete"
+
+      # ========================================
+      # Startup: パイプライン起動確認
+      # ========================================
+      Startup:
+        Timeout: 120
+        Script: |
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Edge AI Pipeline - Starting"
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Waiting for components to start..."
+          sleep 10
+          echo "[EdgePipeline] Checking container status..."
+          docker ps --filter name=camera-node --filter name=ai-node --filter name=app-node --format "  {{.Names}}: {{.Status}}"
+          echo "[EdgePipeline] Startup complete"
+
+      # ========================================
+      # Run: ヘルスチェック監視
+      # ========================================
+      Run:
+        Timeout: -1
+        Script: |
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Edge AI Pipeline - Running"
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Layer 1: Camera Node (camera-node)"
+          echo "[EdgePipeline] Layer 2: AI Node (ai-node)"
+          echo "[EdgePipeline] Layer 3: App Node (app-node)"
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Starting health check loop..."
+          
+          INTERVAL={configuration:/healthCheckInterval}
+          FAIL_COUNT=0
+          MAX_FAILS=3
+          
+          while true; do
+            sleep $INTERVAL
+            
+            # ヘルスチェック
+            RUNNING=$(docker ps --filter name=camera-node --filter name=ai-node --filter name=app-node --format "{{.Names}}" | wc -l)
+            
+            if [ "$RUNNING" -eq 3 ]; then
+              echo "[EdgePipeline] [$(date '+%Y-%m-%d %H:%M:%S')] Health OK - All 3 containers running"
+              FAIL_COUNT=0
+            else
+              FAIL_COUNT=$((FAIL_COUNT + 1))
+              echo "[EdgePipeline] [$(date '+%Y-%m-%d %H:%M:%S')] WARNING: Only $RUNNING/3 containers running (fail $FAIL_COUNT/$MAX_FAILS)"
+              docker ps --filter name=camera-node --filter name=ai-node --filter name=app-node --format "  {{.Names}}: {{.Status}}"
+              
+              if [ "$FAIL_COUNT" -ge "$MAX_FAILS" ]; then
+                echo "[EdgePipeline] ERROR: Too many failures, triggering recovery..."
+                exit 1  # Recover をトリガー
+              fi
+            fi
+          done
+
+      # ========================================
+      # Recover: パイプライン全体の復旧
+      # ========================================
+      Recover:
+        Timeout: 120
+        Script: |
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Recovering pipeline..."
+          echo "[EdgePipeline] ============================================"
+          
+          # 全コンテナを停止
+          echo "[EdgePipeline] Stopping all containers..."
+          docker stop camera-node ai-node app-node 2>/dev/null || true
+          docker rm -f camera-node ai-node app-node 2>/dev/null || true
+          
+          # 待機
+          sleep 10
+          
+          echo "[EdgePipeline] Recovery complete, components will restart automatically"
+
+      # ========================================
+      # Shutdown: パイプライン終了
+      # ========================================
+      Shutdown:
+        Timeout: 60
+        Script: |
+          echo "[EdgePipeline] ============================================"
+          echo "[EdgePipeline] Shutting down pipeline..."
+          echo "[EdgePipeline] ============================================"
+          # 個別コンポーネントのShutdownに任せる
+          echo "[EdgePipeline] Shutdown complete"
+
+    Artifacts: []
+
+Lifecycle:
+  ComponentUpdatePolicy: NOTIFY_COMPONENTS

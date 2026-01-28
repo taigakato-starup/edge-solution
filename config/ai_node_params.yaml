@@ -1,0 +1,46 @@
+# =============================================================================
+# ROS2 AI Node Parameters Configuration
+# =============================================================================
+
+ai_inference_node:
+  ros__parameters:
+    # 入出力トピック設定
+    input_topic: "/camera/image_raw"
+    output_topic: "/detection/result"
+    visualization_topic: "/detection/visualization"
+    
+    # モデル設定
+    model:
+      path: "/opt/models/yolov8n.onnx"
+      type: "yolov8"  # yolov8, yolov5, custom
+      input_size: [640, 640]
+      num_classes: 80
+      
+    # 推論設定
+    inference:
+      accelerator: "npu"  # npu, cuda, cpu
+      confidence_threshold: 0.5
+      nms_threshold: 0.4
+      max_detections: 100
+      
+    # パフォーマンス設定
+    performance:
+      inference_threads: 2
+      preprocess_threads: 1
+      queue_size: 5
+      drop_frames: true
+      
+    # デバッグ設定
+    debug:
+      enable_profiling: false
+      log_level: "INFO"
+      publish_visualization: true
+      save_detections: false
+      
+    # カメラ設定 (カメラノード使用時)
+    camera:
+      device: "/dev/video0"
+      width: 640
+      height: 480
+      fps: 30
+      format: "MJPEG"

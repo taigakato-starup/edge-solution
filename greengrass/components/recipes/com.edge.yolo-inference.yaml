@@ -1,0 +1,118 @@
+# =============================================================================
+# Greengrass Component Recipe: YOLO Inference Service
+# =============================================================================
+# YOLOベースの物体検出サービス
+# =============================================================================
+
+---
+RecipeFormatVersion: "2020-01-25"
+ComponentName: com.edge.yolo-inference
+ComponentVersion: "1.0.0"
+ComponentDescription: |
+  YOLO-based object detection service with hardware acceleration.
+  Publishes detection results via ROS2 topics.
+ComponentPublisher: Edge Solution Team
+ComponentConfiguration:
+  DefaultConfiguration:
+    # アクセラレータ設定
+    accelerator: "npu"
+    # モデル設定
+    modelPath: "/opt/models/yolov8n.onnx"
+    modelFormat: "onnx"  # onnx, rknn, tensorrt
+    confidenceThreshold: 0.5
+    nmsThreshold: 0.4
+    # 入力設定
+    inputSource: "ros2"  # ros2, camera, file
+    cameraDevice: "/dev/video0"
+    inputTopic: "/camera/image_raw"
+    # 出力設定
+    outputTopic: "/detection/result"
+    publishVisualization: true
+    visualizationTopic: "/detection/visualization"
+    # Docker設定
+    dockerImage: "local/edge-solution/yolo:latest"
+
+ComponentDependencies:
+  aws.greengrass.DockerApplicationManager:
+    VersionRequirement: ">=2.0.0"
+    DependencyType: HARD
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Lifecycle:
+      Install:
+        RequiresPrivilege: true
+        Script: |
+          #!/bin/bash
+          set -e
+          echo "Installing YOLO Inference component..."
+          
+          DOCKER_IMAGE="{configuration:/dockerImage}"
+          
+          if ! docker image inspect $DOCKER_IMAGE > /dev/null 2>&1; then
+            echo "Building Docker image..."
+            cd {artifacts:path}/docker
+            docker build -t $DOCKER_IMAGE -f Dockerfile.yolo \
+              --build-arg ACCELERATOR={configuration:/accelerator} .
+          fi
+          
+          echo "Installation complete."
+      
+      Run:
+        RequiresPrivilege: true
+        Script: |
+          #!/bin/bash
+          set -e
+          
+          DOCKER_IMAGE="{configuration:/dockerImage}"
+          ACCELERATOR="{configuration:/accelerator}"
+          MODEL_PATH="{configuration:/modelPath}"
+          CONFIDENCE="{configuration:/confidenceThreshold}"
+          NMS="{configuration:/nmsThreshold}"
+          INPUT_SOURCE="{configuration:/inputSource}"
+          CAMERA_DEV="{configuration:/cameraDevice}"
+          INPUT_TOPIC="{configuration:/inputTopic}"
+          OUTPUT_TOPIC="{configuration:/outputTopic}"
+          
+          # デバイスマッピング
+          DEVICE_ARGS=""
+          [ -e "/dev/video0" ] && DEVICE_ARGS="$DEVICE_ARGS --device=/dev/video0"
+          [ -e "/dev/dri" ] && DEVICE_ARGS="$DEVICE_ARGS --device=/dev/dri"
+          [ -e "/dev/dma_heap" ] && DEVICE_ARGS="$DEVICE_ARGS --device=/dev/dma_heap"
+          
+          echo "Starting YOLO Inference Service..."
+          docker run --rm \
+            --name yolo-inference \
+            --privileged \
+            --network host \
+            --ipc host \
+            $DEVICE_ARGS \
+            -e ACCELERATOR=$ACCELERATOR \
+            -e MODEL_PATH=$MODEL_PATH \
+            -e CONFIDENCE_THRESHOLD=$CONFIDENCE \
+            -e NMS_THRESHOLD=$NMS \
+            -e INPUT_SOURCE=$INPUT_SOURCE \
+            -e CAMERA_DEVICE=$CAMERA_DEV \
+            -e INPUT_TOPIC=$INPUT_TOPIC \
+            -e OUTPUT_TOPIC=$OUTPUT_TOPIC \
+            -v /opt/models:/opt/models:ro \
+            $DOCKER_IMAGE
+      
+      Shutdown:
+        RequiresPrivilege: true
+        Script: |
+          #!/bin/bash
+          echo "Shutting down YOLO Inference..."
+          docker stop yolo-inference 2>/dev/null || true
+          docker rm yolo-inference 2>/dev/null || true
+          echo "Shutdown complete."
+
+Lifecycle:
+  Install:
+    Timeout: 600
+  Run:
+    Timeout: -1
+  Shutdown:
+    Timeout: 30

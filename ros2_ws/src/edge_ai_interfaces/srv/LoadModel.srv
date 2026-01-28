@@ -1,0 +1,14 @@
+# =============================================================================
+# モデルロードサービス
+# =============================================================================
+
+# Request
+string model_path
+string accelerator
+
+---
+
+# Response
+bool success
+string message
+ModelInfo model_info

@@ -1,0 +1,52 @@
+# =============================================================================
+# AWS IoT Greengrass v2 Configuration Template
+# =============================================================================
+# このテンプレートはエントリポイントスクリプトで環境変数に置換されます
+# =============================================================================
+
+---
+system:
+  certificateFilePath: "${GGC_ROOT_PATH}/thingCert.crt"
+  privateKeyPath: "${GGC_ROOT_PATH}/privKey.key"
+  rootCaPath: "${GGC_ROOT_PATH}/rootCA.pem"
+  rootpath: "${GGC_ROOT_PATH}"
+  thingName: "${THING_NAME}"
+
+services:
+  aws.greengrass.Nucleus:
+    componentType: "NUCLEUS"
+    version: "2.12.0"
+    configuration:
+      awsRegion: "${AWS_REGION}"
+      iotRoleAlias: "${TES_ROLE_ALIAS_NAME}"
+      iotDataEndpoint: "${IOT_DATA_ENDPOINT}"
+      iotCredEndpoint: "${IOT_CRED_ENDPOINT}"
+      logging:
+        level: "INFO"
+        fileSizeKB: 1024
+        totalLogsSizeKB: 10240
+        outputType: "FILE"
+        outputDirectory: "${GGC_ROOT_PATH}/logs"
+      deploymentPollingFrequencySeconds: 15
+      componentStoreMaxSizeBytes: 10737418240
+      platformOverride: {}
+      runWithDefault:
+        posixUser: "ggc_user:ggc_group"
+      jvmOptions: "-Xmx512m"
+
+  # Docker Application Manager (コンテナコンポーネント用)
+  aws.greengrass.DockerApplicationManager:
+    componentType: "PLUGIN"
+    version: "2.0.0"
+    configuration:
+      dockerTimeout: 300
+
+  # Token Exchange Service
+  aws.greengrass.TokenExchangeService:
+    componentType: "PLUGIN"
+    version: "2.0.0"
+
+  # ローカルIPCルーター
+  aws.greengrass.LocalIPCRouter:
+    componentType: "PLUGIN"
+    version: "1.0.0"

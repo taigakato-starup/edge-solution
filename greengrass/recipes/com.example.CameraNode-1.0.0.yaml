@@ -1,0 +1,144 @@
+---
+# =============================================================================
+# Greengrass Component Recipe: Camera Node
+# =============================================================================
+# Layer 1: カメラ画像取得ノード
+# 
+# 障害復旧設定:
+#   - コンテナクラッシュ時: 自動再起動（最大3回/分）
+#   - マシン再起動時: Greengrass経由で自動起動
+# =============================================================================
+
+RecipeFormatVersion: '2020-01-25'
+
+ComponentName: com.example.CameraNode
+ComponentVersion: '1.0.0'
+ComponentDescription: |
+  Camera Node - Layer 1 of Edge AI Pipeline
+  Captures images from USB camera and publishes to ROS2 topic
+
+ComponentPublisher: EdgeSolution
+ComponentConfiguration:
+  DefaultConfiguration:
+    dockerImage: 'local/edge-solution/camera-node:latest'
+    # カメラタイプ: usb, mipi_rock, mipi_jetson
+    cameraType: 'usb'
+    cameraDevice: '/dev/video0'
+    cameraWidth: '640'
+    cameraHeight: '480'
+    cameraFps: '30'
+    cameraFormat: 'YUYV'
+    # MIPI設定 (Rock-5A)
+    mipiSensor: 'imx219'
+    mipiLane: '2'
+    mipiIspOutput: '/dev/video11'
+    # MIPI設定 (Jetson)
+    jetsonSensorId: '0'
+    jetsonSensorMode: '0'
+    # ROS設定
+    rosDomainId: '0'
+
+ComponentDependencies:
+  aws.greengrass.DockerApplicationManager:
+    VersionRequirement: '>=2.0.0'
+    DependencyType: HARD
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Lifecycle:
+      # ========================================
+      # Install: 初回セットアップ
+      # ========================================
+      Install:
+        Timeout: 300
+        Script: |
+          echo "[CameraNode] Installing..."
+          docker pull {configuration:/dockerImage} || true
+          echo "[CameraNode] Install complete"
+
+      # ========================================
+      # Startup: 起動前の準備
+      # ========================================
+      Startup:
+        Timeout: 60
+        Script: |
+          echo "[CameraNode] Preparing startup..."
+          # 古いコンテナが残っていたら削除
+          docker rm -f camera-node 2>/dev/null || true
+          echo "[CameraNode] Ready to start"
+
+      # ========================================
+      # Run: メイン実行（長時間実行）
+      # ========================================
+      Run:
+        Timeout: -1
+        Script: |
+          echo "[CameraNode] Starting container..."
+          echo "[CameraNode] Camera Type: {configuration:/cameraType}"
+          docker run \
+            --name camera-node \
+            --hostname camera-node \
+            --privileged \
+            --network host \
+            --ipc host \
+            --restart=no \
+            -e ROS_DOMAIN_ID={configuration:/rosDomainId} \
+            -e RMW_IMPLEMENTATION=rmw_fastrtps_cpp \
+            -e CAMERA_TYPE={configuration:/cameraType} \
+            -e CAMERA_DEVICE={configuration:/cameraDevice} \
+            -e CAMERA_WIDTH={configuration:/cameraWidth} \
+            -e CAMERA_HEIGHT={configuration:/cameraHeight} \
+            -e CAMERA_FPS={configuration:/cameraFps} \
+            -e CAMERA_FORMAT={configuration:/cameraFormat} \
+            -e MIPI_SENSOR={configuration:/mipiSensor} \
+            -e MIPI_LANE={configuration:/mipiLane} \
+            -e MIPI_ISP_OUTPUT={configuration:/mipiIspOutput} \
+            -e JETSON_SENSOR_ID={configuration:/jetsonSensorId} \
+            -e JETSON_SENSOR_MODE={configuration:/jetsonSensorMode} \
+            -v /dev:/dev \
+            -v /dev/shm:/dev/shm \
+            -v /opt/edge-solution/config:/opt/config:ro \
+            --device {configuration:/cameraDevice}:{configuration:/cameraDevice} \
+            --device /dev/video11:/dev/video11 \
+            --device /dev/video12:/dev/video12 \
+            --device /dev/media0:/dev/media0 \
+            --device /dev/media1:/dev/media1 \
+            {configuration:/dockerImage}
+        RequiresPrivilege: true
+
+      # ========================================
+      # Recover: 障害復旧（重要！）
+      # ========================================
+      Recover:
+        Timeout: 60
+        Script: |
+          echo "[CameraNode] Recovering from failure..."
+          # コンテナを強制停止・削除
+          docker stop camera-node 2>/dev/null || true
+          docker rm -f camera-node 2>/dev/null || true
+          # 少し待機してから再起動を許可
+          sleep 5
+          echo "[CameraNode] Recovery complete, restarting..."
+
+      # ========================================
+      # Shutdown: 正常終了
+      # ========================================
+      Shutdown:
+        Timeout: 30
+        Script: |
+          echo "[CameraNode] Shutting down..."
+          docker stop camera-node 2>/dev/null || true
+          docker rm -f camera-node 2>/dev/null || true
+          echo "[CameraNode] Shutdown complete"
+
+    Artifacts: []
+
+# =============================================================================
+# Lifecycle Policy (障害時の動作)
+# =============================================================================
+Lifecycle:
+  # コンポーネントがクラッシュした時の挙動
+  # RESET_ON_FAILURE: 失敗時に再起動
+  ComponentUpdatePolicy: NOTIFY_COMPONENTS

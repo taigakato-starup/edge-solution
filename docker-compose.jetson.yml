@@ -1,0 +1,53 @@
+# =============================================================================
+# Docker Compose Override - Jetson専用
+# =============================================================================
+# 3層パイプライン Jetsonモード:
+#   camera-node → ai-node (CUDA/TensorRT) → app-node
+#
+# Jetson特徴:
+#   - NVIDIA Container Runtime使用
+#   - TensorRT/CUDA対応
+#   - Jetson固有デバイスマッピング
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # Layer 1: camera-node（Jetsonモード）
+  # ---------------------------------------------------------------------------
+  camera-node:
+    runtime: nvidia
+    volumes:
+      - /dev/shm:/dev/shm
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+
+  # ---------------------------------------------------------------------------
+  # Layer 2: ai-node（Jetsonモード - GPU推論）
+  # ---------------------------------------------------------------------------
+  ai-node:
+    runtime: nvidia
+    build:
+      args:
+        ACCELERATOR: cuda
+    volumes:
+      - /dev/shm:/dev/shm
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+      - ACCELERATOR=cuda
+      - TENSORRT_PRECISION=${TENSORRT_PRECISION:-fp16}
+    devices:
+      # Jetsonではdma_heapの代わりにnvhostデバイスを使用
+      - /dev/nvhost-ctrl:/dev/nvhost-ctrl
+      - /dev/nvhost-ctrl-gpu:/dev/nvhost-ctrl-gpu
+      - /dev/nvhost-prof-gpu:/dev/nvhost-prof-gpu
+      - /dev/nvmap:/dev/nvmap
+
+  # ---------------------------------------------------------------------------
+  # Layer 3: app-node（Jetsonモード - CPUのみ）
+  # ---------------------------------------------------------------------------
+  app-node:
+    # app-nodeはCPUのみなのでNVIDIA Runtimeは不要
+    volumes:
+      - /dev/shm:/dev/shm

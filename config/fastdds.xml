@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- =============================================================================
+     FastDDS Configuration for Edge Devices (ROS2 Humble Compatible)
+     =============================================================================
+     Zero Copy通信のための設定
+     
+     重要: コンテナで使用する場合、以下が必須:
+       - /dev/shm をマウント
+       - ipc: host を設定
+     ============================================================================= -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+    
+    <!-- =========================================================================
+         Default Participant Profile
+         ========================================================================= -->
+    <participant profile_name="participant_profile" is_default_profile="true">
+        <rtps>
+            <name>EdgeDeviceParticipant</name>
+            
+            <!-- Built-in Transports を使用 (SHM + UDP自動選択) -->
+            <useBuiltinTransports>true</useBuiltinTransports>
+            
+            <!-- Discovery Settings -->
+            <builtin>
+                <discovery_config>
+                    <discoveryProtocol>SIMPLE</discoveryProtocol>
+                    <leaseDuration>
+                        <sec>10</sec>
+                        <nanosec>0</nanosec>
+                    </leaseDuration>
+                    <leaseAnnouncement>
+                        <sec>3</sec>
+                        <nanosec>0</nanosec>
+                    </leaseAnnouncement>
+                </discovery_config>
+            </builtin>
+            
+            <!-- メモリ設定 (エッジデバイス向け最適化) -->
+            <allocation>
+                <total_participants>
+                    <initial>10</initial>
+                    <maximum>50</maximum>
+                    <increment>5</increment>
+                </total_participants>
+                <total_readers>
+                    <initial>20</initial>
+                    <maximum>100</maximum>
+                    <increment>10</increment>
+                </total_readers>
+                <total_writers>
+                    <initial>20</initial>
+                    <maximum>100</maximum>
+                    <increment>10</increment>
+                </total_writers>
+            </allocation>
+        </rtps>
+    </participant>
+    
+</profiles>

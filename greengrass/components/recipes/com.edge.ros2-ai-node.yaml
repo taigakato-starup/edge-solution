@@ -1,0 +1,122 @@
+# =============================================================================
+# Greengrass Component Recipe: ROS2 AI Node
+# =============================================================================
+# ROS2ノード内でAI推論を行うコンテナコンポーネント
+# =============================================================================
+
+---
+RecipeFormatVersion: "2020-01-25"
+ComponentName: com.edge.ros2-ai-node
+ComponentVersion: "1.0.0"
+ComponentDescription: |
+  ROS2-based AI inference node with hardware acceleration support.
+  Supports Rock-5A (NPU), Jetson (CUDA), and CPU fallback.
+ComponentPublisher: Edge Solution Team
+ComponentConfiguration:
+  DefaultConfiguration:
+    # アクセラレータ設定
+    accelerator: "npu"
+    # モデル設定
+    modelPath: "/opt/models/yolov8n.onnx"
+    confidenceThreshold: 0.5
+    # ROS2設定
+    rosDomainId: 0
+    inputTopic: "/camera/image_raw"
+    outputTopic: "/detection/result"
+    # Docker設定
+    dockerImage: "local/edge-solution/ros2-ai:latest"
+    # デバイスマッピング
+    devices:
+      - "/dev/video0"
+      - "/dev/dri"
+      - "/dev/dma_heap"
+
+ComponentDependencies:
+  aws.greengrass.DockerApplicationManager:
+    VersionRequirement: ">=2.0.0"
+    DependencyType: HARD
+  aws.greengrass.TokenExchangeService:
+    VersionRequirement: ">=2.0.0"
+    DependencyType: HARD
+
+Manifests:
+  - Platform:
+      os: linux
+      architecture: aarch64
+    Lifecycle:
+      Install:
+        RequiresPrivilege: true
+        Script: |
+          #!/bin/bash
+          set -e
+          echo "Installing ROS2 AI Node component..."
+          
+          # Dockerイメージの準備
+          DOCKER_IMAGE="{configuration:/dockerImage}"
+          
+          if ! docker image inspect $DOCKER_IMAGE > /dev/null 2>&1; then
+            echo "Building Docker image..."
+            cd {artifacts:path}/docker
+            docker build -t $DOCKER_IMAGE -f Dockerfile.ros2-ai .
+          fi
+          
+          echo "Installation complete."
+      
+      Run:
+        RequiresPrivilege: true
+        Script: |
+          #!/bin/bash
+          set -e
+          
+          DOCKER_IMAGE="{configuration:/dockerImage}"
+          ACCELERATOR="{configuration:/accelerator}"
+          MODEL_PATH="{configuration:/modelPath}"
+          CONFIDENCE="{configuration:/confidenceThreshold}"
+          ROS_DOMAIN_ID="{configuration:/rosDomainId}"
+          INPUT_TOPIC="{configuration:/inputTopic}"
+          OUTPUT_TOPIC="{configuration:/outputTopic}"
+          
+          # デバイスマッピング構築
+          DEVICE_ARGS=""
+          for dev in /dev/video0 /dev/dri /dev/dma_heap; do
+            if [ -e "$dev" ]; then
+              DEVICE_ARGS="$DEVICE_ARGS --device=$dev"
+            fi
+          done
+          
+          echo "Starting ROS2 AI Node..."
+          docker run --rm \
+            --name ros2-ai-node \
+            --privileged \
+            --network host \
+            --ipc host \
+            $DEVICE_ARGS \
+            -e ACCELERATOR=$ACCELERATOR \
+            -e MODEL_PATH=$MODEL_PATH \
+            -e CONFIDENCE_THRESHOLD=$CONFIDENCE \
+            -e ROS_DOMAIN_ID=$ROS_DOMAIN_ID \
+            -e INPUT_TOPIC=$INPUT_TOPIC \
+            -e OUTPUT_TOPIC=$OUTPUT_TOPIC \
+            -v /opt/models:/opt/models:ro \
+            $DOCKER_IMAGE
+      
+      Shutdown:
+        RequiresPrivilege: true
+        Script: |
+          #!/bin/bash
+          echo "Shutting down ROS2 AI Node..."
+          docker stop ros2-ai-node 2>/dev/null || true
+          docker rm ros2-ai-node 2>/dev/null || true
+          echo "Shutdown complete."
+
+    Artifacts:
+      - URI: "docker://local/edge-solution/ros2-ai:latest"
+        Unarchive: NONE
+
+Lifecycle:
+  Install:
+    Timeout: 600
+  Run:
+    Timeout: -1
+  Shutdown:
+    Timeout: 30

@@ -1,0 +1,5 @@
+# Place your model files here
+# Supported formats:
+# - ONNX (.onnx)
+# - RKNN (.rknn) for Rock-5A NPU
+# - TensorRT Engine (.engine) for Jetson
